@@ -9,6 +9,8 @@ import android.graphics.PorterDuffXfermode
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.krisna.stickerwamaker.data.repository.StickerRepository
+import com.krisna.stickerwamaker.editor.crop.CropTransform
+import com.krisna.stickerwamaker.editor.crop.SquareCropper
 import com.krisna.stickerwamaker.editor.effect.CanvasStickerOutline
 import com.krisna.stickerwamaker.editor.effect.StickerOutlineEffect
 import com.krisna.stickerwamaker.editor.segmentation.BackgroundRemover
@@ -31,6 +33,17 @@ class StickerEditorViewModel(
 
     private val _previewBitmap = MutableStateFlow<Bitmap?>(initialBitmap)
     val previewBitmap: StateFlow<Bitmap?> = _previewBitmap.asStateFlow()
+
+    private val _isCropMode = MutableStateFlow(true)
+    val isCropMode: StateFlow<Boolean> = _isCropMode.asStateFlow()
+
+    private val _cropTransform = MutableStateFlow(CropTransform())
+    val cropTransform: StateFlow<CropTransform> = _cropTransform.asStateFlow()
+
+    val sourceBitmap: Bitmap
+        get() = initialBitmap
+
+    private var croppedBitmap: Bitmap? = null
 
     private val _isCutoutEnabled = MutableStateFlow(false)
     val isCutoutEnabled: StateFlow<Boolean> = _isCutoutEnabled.asStateFlow()
@@ -60,6 +73,28 @@ class StickerEditorViewModel(
     val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
 
     private var cachedCutoutBitmap: Bitmap? = null
+
+    fun openCropMode() {
+        _isCropMode.value = true
+    }
+
+    fun cancelCropMode() {
+        _isCropMode.value = false
+    }
+
+    fun applyCrop(viewportSize: Float, transform: CropTransform) {
+        viewModelScope.launch {
+            _isProcessing.value = true
+            _cropTransform.value = transform
+            val result = withContext(Dispatchers.Default) {
+                SquareCropper.cropToSquare(initialBitmap, viewportSize, transform)
+            }
+            croppedBitmap = result
+            cachedCutoutBitmap = null
+            _isCropMode.value = false
+            recomputePreview()
+        }
+    }
 
     fun toggleCutout(enabled: Boolean) {
         _isCutoutEnabled.value = enabled
@@ -110,27 +145,28 @@ class StickerEditorViewModel(
     private fun recomputePreview() {
         viewModelScope.launch {
             _isProcessing.value = true
+            val workingBitmap = croppedBitmap ?: initialBitmap
 
             val base = if (_isCutoutEnabled.value) {
                 if (cachedCutoutBitmap == null) {
-                    cachedCutoutBitmap = backgroundRemover.removeBackground(initialBitmap)
+                    cachedCutoutBitmap = backgroundRemover.removeBackground(workingBitmap)
                 }
-                cachedCutoutBitmap ?: initialBitmap
+                cachedCutoutBitmap ?: workingBitmap
             } else if (_isCircleCrop.value) {
                 withContext(Dispatchers.Default) {
-                    val size = minOf(initialBitmap.width, initialBitmap.height)
+                    val size = minOf(workingBitmap.width, workingBitmap.height)
                     val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                     val canvas = Canvas(out)
                     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
                     canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
                     paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-                    val left = (initialBitmap.width - size) / 2
-                    val top = (initialBitmap.height - size) / 2
-                    canvas.drawBitmap(initialBitmap, -left.toFloat(), -top.toFloat(), paint)
+                    val left = (workingBitmap.width - size) / 2
+                    val top = (workingBitmap.height - size) / 2
+                    canvas.drawBitmap(workingBitmap, -left.toFloat(), -top.toFloat(), paint)
                     out
                 }
             } else {
-                initialBitmap
+                workingBitmap
             }
 
             val outlined = withContext(Dispatchers.Default) {
@@ -165,7 +201,7 @@ class StickerEditorViewModel(
     fun saveSticker(onSaved: () -> Unit) {
         viewModelScope.launch {
             _isProcessing.value = true
-            val bitmapToSave = _previewBitmap.value ?: initialBitmap
+            val bitmapToSave = _previewBitmap.value ?: croppedBitmap ?: initialBitmap
             repository.addSticker(packIdentifier, bitmapToSave, _selectedEmojis.value)
             _isProcessing.value = false
             onSaved()

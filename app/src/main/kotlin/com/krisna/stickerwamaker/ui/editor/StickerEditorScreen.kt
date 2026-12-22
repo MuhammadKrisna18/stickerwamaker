@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.FormatPaint
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.Button
@@ -55,7 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun StickerEditorScreen(
     onBackClick: () -> Unit,
@@ -64,6 +67,8 @@ fun StickerEditorScreen(
     viewModel: StickerEditorViewModel
 ) {
     val previewBitmap by viewModel.previewBitmap.collectAsStateWithLifecycle()
+    val isCropMode by viewModel.isCropMode.collectAsStateWithLifecycle()
+    val cropTransform by viewModel.cropTransform.collectAsStateWithLifecycle()
     val isCutoutEnabled by viewModel.isCutoutEnabled.collectAsStateWithLifecycle()
     val isCircleCrop by viewModel.isCircleCrop.collectAsStateWithLifecycle()
     val hasOutline by viewModel.hasOutline.collectAsStateWithLifecycle()
@@ -73,6 +78,19 @@ fun StickerEditorScreen(
     val textPositionTop by viewModel.textPositionTop.collectAsStateWithLifecycle()
     val selectedEmojis by viewModel.selectedEmojis.collectAsStateWithLifecycle()
     val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
+
+    if (isCropMode) {
+        SquareCropScreen(
+            bitmap = viewModel.sourceBitmap,
+            initialTransform = cropTransform,
+            onCancel = { viewModel.cancelCropMode() },
+            onApply = { viewportSize, transform ->
+                viewModel.applyCrop(viewportSize, transform)
+            },
+            modifier = modifier
+        )
+        return
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -166,10 +184,24 @@ fun StickerEditorScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { viewModel.openCropMode() },
+                            label = { Text("Crop 1:1") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Crop,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        )
+
                         FilterChip(
                             selected = isCutoutEnabled,
                             onClick = { viewModel.toggleCutout(!isCutoutEnabled) },
@@ -194,25 +226,23 @@ fun StickerEditorScreen(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
                             )
                         )
-                    }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    FilterChip(
-                        selected = hasOutline,
-                        onClick = { viewModel.toggleOutline(!hasOutline) },
-                        label = { Text("White Outline") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.FormatPaint,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                        FilterChip(
+                            selected = hasOutline,
+                            onClick = { viewModel.toggleOutline(!hasOutline) },
+                            label = { Text("White Outline") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.FormatPaint,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
                             )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
                         )
-                    )
+                    }
 
                     if (hasOutline) {
                         Spacer(modifier = Modifier.height(12.dp))
